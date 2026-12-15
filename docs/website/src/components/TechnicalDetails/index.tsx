@@ -1,19 +1,21 @@
-import { type Model } from "@site/src/data/models/api";
+import { IndexModelDetails, Model } from "@site/src/data/models/utils";
 import styles from "./styles.module.css";
+import Link from "../Link";
 
 type TechnicalDetailsProps = {
-  model: Model;
+  model: IndexModelDetails;
 };
 
-type Fact = { label: string; value: string | undefined };
+type Fact = { label: string; value: string | undefined; link?: string };
 
 export const TechnicalDetails = ({ model }: TechnicalDetailsProps) => {
-  const facts: Fact[] = [
-    { label: "License", value: model.license },
-    { label: "Size", value: model.size },
-    { label: "Release date", value: model.releaseDate },
-    { label: "Datasets", value: model.datasets },
-  ].filter((fact): fact is Fact => Boolean(fact.value));
+  const allFacts: Fact[] = [
+    { label: "License", value: model.license, link: model.licenseLink },
+    { label: "Size", value: "" },
+    { label: "Release date", value: "" },
+    { label: "Datasets", value: "" },
+  ];
+  const facts = allFacts.filter((fact) => Boolean(fact.value));
 
   if (facts.length === 0) {
     return null;
@@ -27,7 +29,17 @@ export const TechnicalDetails = ({ model }: TechnicalDetailsProps) => {
         {facts.map((fact) => (
           <div key={fact.label} className={styles.factRow}>
             <div className={styles.factLabel}>{fact.label}</div>
-            <div className={styles.factValue}>{fact.value}</div>
+            {fact.link ? (
+              <div className={styles.factValue}>
+                <Link
+                  label={String(fact.value)}
+                  href={fact.link}
+                  className={styles.linkButton}
+                />
+              </div>
+            ) : (
+              <div className={styles.factValue}>{fact.value}</div>
+            )}
           </div>
         ))}
       </div>

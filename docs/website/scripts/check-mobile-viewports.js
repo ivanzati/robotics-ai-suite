@@ -81,6 +81,56 @@ async function checkSite(browser, testUrl, origin) {
     }
   });
 
+  await page.route("**/hf-index/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/latest.json")) {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ snapshot: "test-snapshot" }),
+      });
+      return;
+    }
+    if (path.endsWith("/index.json")) {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "OpenVINO/act-fp16-ov",
+            huggingface_url: "https://huggingface.co/OpenVINO/act-fp16-ov",
+            pipeline_tag: "robotics",
+            category: ["Physical AI/Robotics"],
+            license: "Apache-2.0",
+            base_model: [],
+            library_name: "openvino",
+            likes: 1,
+          },
+        ]),
+      });
+      return;
+    }
+    if (path.endsWith("/model-card.json")) {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          header: {
+            id: "OpenVINO/act-fp16-ov",
+            huggingface_url: "https://huggingface.co/OpenVINO/act-fp16-ov",
+            pipeline_tag: "robotics",
+            collection: [],
+            category: ["Physical AI/Robotics"],
+            license: "Apache-2.0",
+            license_link: "",
+            base_model: [],
+            likes: 1,
+          },
+          payload: "# ACT FP16 OV\n\nTest model card.",
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
   let totalTests = 0;
   let passedTests = 0;
   const failures = [];
