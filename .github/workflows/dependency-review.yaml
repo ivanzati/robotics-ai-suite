@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+name: Dependency review
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Run GitHub Dependency Review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          deny-licenses: >-
+            GPL-2.0-only, GPL-2.0-or-later,
+            GPL-3.0-only, GPL-3.0-or-later,
+            AGPL-3.0-only, AGPL-3.0-or-later
+          comment-summary-in-pr: never
+          retry-on-snapshot-warnings: true
+
+  docker-config-scan:
+    name: Docker & Compose config scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed Docker and Compose files
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(
+            git diff --name-only --diff-filter=ACMR "$BASE_SHA" "$HEAD_SHA" \
+              | grep -iE '(^|/)(Dockerfile[^/]*|[^/]*compose[^/]*\.ya?ml)$' || true
+          )
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "has_files=false" >> "$GITHUB_OUTPUT"
+            echo "No Docker or Compose files changed in this PR."
+          else
+            mkdir -p .trivy-changed
+            for f in "${files[@]}"; do
+              mkdir -p ".trivy-changed/$(dirname "$f")"
+              cp -- "$f" ".trivy-changed/$f"
+            done
+            echo "has_files=true" >> "$GITHUB_OUTPUT"
+            printf 'Changed files to scan:\n'
+            printf '  - %s\n' "${files[@]}"
+          fi
+
+      - name: Run Trivy config scan on changed Docker/Compose files
+        if: steps.changed.outputs.has_files == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .trivy-changed
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "1"

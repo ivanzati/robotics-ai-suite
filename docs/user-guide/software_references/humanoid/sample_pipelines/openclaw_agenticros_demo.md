@@ -100,17 +100,16 @@ deactivate
 
 #### Convert Model to OpenVINO™ Format
 
-```bash
-# Create Python virtual environment for OpenVINO™ conversion
-python3 -m venv ~/env_openvino
-source ~/env_openvino/bin/activate
+This step uses [`uv`](https://docs.astral.sh/uv/) with the locked `pyproject.toml` and `uv.lock` environment in `src/pipelines/openclaw-agenticros-demo`.
 
-# Install OpenVINO™ conversion tools from requirements file
-# Use the included requirements file (or download from robot-claw repo)
-pip install -r ~/robotics-ai-suite/src/pipelines/openclaw-agenticros-demo/requirements/qwen3_vl_openvino_requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+```bash
+cd ~/robotics-ai-suite/src/pipelines/openclaw-agenticros-demo
+
+# Sync the locked OpenVINO™ conversion environment
+uv sync
 
 # Convert the model
-optimum-cli export openvino \
+uv run optimum-cli export openvino \
   --model ~/models/qwen3-vl-8b-instruct \
   --task image-text-to-text \
   --weight-format int4 \
@@ -121,24 +120,19 @@ optimum-cli export openvino \
 
 # Verify conversion
 ls ~/models/qwen3-vl-8b-ov-int4/
-# Expected: openvino_model.xml, openvino_model.bin, config.json, etc.
-
-# Deactivate virtual environment after conversion
-deactivate
+# Expected: openvino_language_model.xml, openvino_language_model.bin, config.json, etc.
 ```
 
-**Requirements File Contents:**
-The `qwen3_vl_openvino_requirements.txt` includes:
+**Conversion Environment Contents (`pyproject.toml` / `uv.lock`):**
 
-- `openvino==2025.4.0` - OpenVINO™ toolkit
-- `optimum` and `optimum-intel` - Hugging Face model conversion tools
-- `nncf==3.1.0` - Neural Network Compression Framework
-- `transformers==5.0.0` - Hugging Face transformers
+- `openvino>=2026.0`, `openvino-genai>=2026.0`, `openvino-tokenizers>=2026.0` - OpenVINO™ toolkit
+- `optimum-intel[openvino]>=2.4.0` - Hugging Face model conversion tools
+- `nncf>=3.3.0` - Neural Network Compression Framework
+- `transformers>=5.10.0,<5.16` - Hugging Face transformers
+- `qwen-vl-utils>=0.0.14` - Qwen VL utilities
+- CPU PyTorch (`torch`, `torchvision`) via the explicit `pytorch-cpu` index and additional conversion/quantization dependencies
 
 **Validated on this host:** the public model download worked without Hugging Face login. If your environment enforces model access control, authenticate before downloading.
-
-- `qwen-vl-utils==0.0.14` - Qwen VL utilities
-- Additional dependencies for model conversion and quantization
 
 #### Start OpenVINO™ Model Server
 
