@@ -15,6 +15,7 @@ This directory contains the GitHub Actions workflows for continuous integration,
 | Publish Website | [.github/workflows/deploy-website.yaml](deploy-website.yaml) | `workflow_run` (`Build Website`, legacy `Deploy Website` completed) | Runs from `main` to deploy production sites (`main` at `/dev/`, `release-X.Y[.Z]` at `/X.Y/`), update `switcher.json`, deploy PR preview sites (including approved fork PRs), and trigger preview cleanup when PRs close. |
 | Cleanup PR Previews | [.github/workflows/cleanup-pr-previews.yaml](cleanup-pr-previews.yaml) | `workflow_call`, `schedule` (nightly), `workflow_dispatch` | Deletes PR preview sites from AWS S3/CloudFront for one closed PR, or sweeps all previews of closed PRs. |
 | Backport | [.github/workflows/backport.yaml](backport.yaml) | `pull_request_target` (`closed`, `labeled` on `main`), `issue_comment`, `workflow_dispatch` | Cherry-picks merged `main` pull requests onto the latest `release-X.Y[.Z]` branch (or an explicitly named release branch) and opens a backport PR. |
+| Index Hugging Face Models | [.github/workflows/index-hf-models.yaml](index-hf-models.yaml) | Hourly, `workflow_dispatch` | Publishes validated Hugging Face model metadata snapshots under the website's `hf-index/` path. |
 | [Robotics] CI | [.github/workflows/robotics-workflow.yaml](robotics-workflow.yaml) | `pull_request`, `push` (`main`, `release-*`), `workflow_dispatch` | Top-level dispatcher for component CI. Triggers on changes under [src/components/README.md](../../src/components/README.md) or workflow definitions, delegating to the component orchestrator. |
 | Component CI Dispatcher | [.github/workflows/robotics-components.yaml](robotics-components.yaml) | `workflow_call` | Reusable change-detection orchestrator. Uses path filtering to selectively run checks only for modified components under [src/components/README.md](../../src/components/README.md), or all components when requested. |
 | ADBSCAN | [.github/workflows/robotics-components-adbscan.yaml](robotics-components-adbscan.yaml) | `workflow_call` | Reusable license compliance check for the ADBSCAN component. |
@@ -184,6 +185,13 @@ All component workflows are defined as reusable workflows (`workflow_call`) that
 ---
 
 ### Automated Maintenance
+
+#### [.github/workflows/index-hf-models.yaml](index-hf-models.yaml)
+
+- **Name**: `Index Hugging Face Models`
+- **Purpose**: Builds an hourly snapshot from the configured Hugging Face organization and publishes it under `hf-index/` in the website bucket. The immutable snapshot is uploaded before the short-cache `latest.json` pointer is updated.
+- **Configuration**: `HF_ORG` defaults to `OpenVINO`; optional `HF_TOKEN` is used to fetch gated models. Published index data is publicly accessible, so do not index private models unless public release is intended.
+- **Validation**: Run `node --test .github/scripts/hf-index/build-snapshot.test.mjs` locally.
 
 #### [.github/workflows/backport.yaml](backport.yaml)
 

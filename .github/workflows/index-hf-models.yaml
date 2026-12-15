@@ -1,0 +1,76 @@
+---
+name: Index Hugging Face Models
+
+on:  # yamllint disable-line rule:truthy
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  PROD_ROLE: arn:aws:iam::153402917730:role/robotics-ai-suite
+  PROD_BUCKET: s3://intel-robotics-documentation
+  HF_INDEX_PREFIX: hf-index
+
+permissions: {}
+
+jobs:
+  index:
+    name: Build and publish snapshot
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: 22.12.0
+
+      - name: Test indexer
+        run: node --test .github/scripts/hf-index/build-snapshot.test.mjs
+
+      - name: Build snapshot
+        run: node .github/scripts/hf-index/build-snapshot.mjs
+        env:
+          HF_ORG: ${{ vars.HF_ORG || 'OpenVINO' }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_INDEX_OUT_DIR: hf-index-build
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+        with:
+          role-to-assume: ${{ env.PROD_ROLE }}
+          role-session-name: Github
+          aws-region: us-east-1
+
+      - name: Upload snapshot
+        run: |
+          set -euo pipefail
+          snapshot=$(node -p "require('./hf-index-build/latest.json').snapshot")
+          existing=$(aws s3api list-objects-v2 \
+            --bucket "${PROD_BUCKET#s3://}" \
+            --prefix "${HF_INDEX_PREFIX}/${snapshot}/" \
+            --max-keys 1 --query 'Contents[0].Key' --output text)
+          if [[ -n "$existing" && "$existing" != 'None' ]]; then
+            echo "::error::Snapshot ${snapshot} already exists; retry in the next UTC hour."
+            exit 1
+          fi
+          aws s3 sync "hf-index-build/${snapshot}" \
+            "${PROD_BUCKET}/${HF_INDEX_PREFIX}/${snapshot}" \
+            --cache-control 'public, max-age=31536000, immutable'
+
+      - name: Publish latest pointer
+        run: |
+          aws s3 cp hf-index-build/latest.json \
+            "${PROD_BUCKET}/${HF_INDEX_PREFIX}/latest.json" \
+            --cache-control 'public, max-age=60'
