@@ -318,10 +318,10 @@ async function checkIndexUnavailable(browser, testUrl, origin) {
   );
 
   try {
-    await page.goto(new URL("/", testUrl).href, { waitUntil: "commit" });
+    await page.goto(new URL("./", testUrl).href, { waitUntil: "commit" });
     await page.waitForFunction(() => document.documentElement.getAttribute("data-has-hydrated") === "true");
     await page.getByRole("alert").getByText("Featured AI models are temporarily unavailable.").waitFor({ state: "visible" });
-    await page.goto(new URL("/models/", testUrl).href, { waitUntil: "commit" });
+    await page.goto(new URL("models/", testUrl).href, { waitUntil: "commit" });
     await page.waitForFunction(() => document.documentElement.getAttribute("data-has-hydrated") === "true");
     await page.getByRole("alert").getByText("Failed to load the model index. Please try again later.").waitFor({ state: "visible" });
     console.log("  ✓ Homepage and catalog show fallback states when the model index is unavailable");
