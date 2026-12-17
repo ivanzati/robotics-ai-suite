@@ -40,7 +40,7 @@ export const ModelDetailsTabs = ({ model }: ModelDetailsTabsProps) => {
         )}
       </Tab>
 
-      {model.modelGalleryId !== "" && (
+      {Boolean(model.modelGalleryId) && (
         <Tab title="Architecture" id="architecture">
           <Architecture model={model} />
         </Tab>

@@ -493,13 +493,17 @@ export const getIndexedModels = async (snapshot: string) => {
   }
   const rawData: IndexModelDTO[] = await res.json();
   return rawData.map((dto): IndexModel => {
-    const { domain, modelType, queryDomain } = getDomainAndModelType(dto);
+    const { domain, domains, modelType, modelTypes, queryDomain, queryDomains } = getDomainAndModelType(dto);
 
     return {
       id: dto.id,
+      summary: dto.summary,
       domain,
+      domains,
       modelType,
+      modelTypes,
       queryDomain,
+      queryDomains,
       likes: dto.likes,
       license: dto.license,
       category: dto.category,
@@ -515,8 +519,9 @@ export async function getIndexedModel(
   id: string,
   snapshot: string,
 ): Promise<IndexModelDetails> {
+  const modelPath = id.split("/").map(encodeURIComponent).join("/");
   const readmeResponse = await fetch(
-    `${HF_INDEX}/${encodeURIComponent(snapshot)}/models/OpenVINO/${encodeURIComponent(id)}/model-card.json`,
+    `${HF_INDEX}/${encodeURIComponent(snapshot)}/models/${modelPath}/model-card.json`,
   );
 
   if (!readmeResponse.ok) {
@@ -538,6 +543,6 @@ export async function getIndexedModel(
     pipelineTag: body?.header.pipeline_tag ?? "",
     licenseLink: body?.header.license_link ?? "",
     huggingfaceUrl: body?.header.huggingface_url ?? "",
-    modelGalleryId: "",
+    modelGalleryId: body?.header.model_gallery_id ?? "",
   };
 }

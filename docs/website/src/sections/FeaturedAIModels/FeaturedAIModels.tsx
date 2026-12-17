@@ -25,7 +25,11 @@ const selectFeaturedModels = (
 
 export const FeaturedAIModels = () => {
   const allModelsHref = useBaseUrl("/models/");
-  const { models: indexedModels } = useIndexedModels();
+  const {
+    models: indexedModels,
+    isLoading,
+    isError,
+  } = useIndexedModels();
 
   const models = selectFeaturedModels(indexedModels, FEATURED_LIMIT);
 
@@ -42,9 +46,17 @@ export const FeaturedAIModels = () => {
       </Section.Description>
 
       <div className={styles.cards}>
-        {models.map((model) => (
-          <IndexedModel key={model.id} model={model} className={styles.card} />
-        ))}
+        {isLoading ? (
+          <p role="status">Loading featured AI models…</p>
+        ) : isError ? (
+          <p role="alert">Featured AI models are temporarily unavailable.</p>
+        ) : models.length === 0 ? (
+          <p>No featured models are available right now.</p>
+        ) : (
+          models.map((model) => (
+            <IndexedModel key={model.id} model={model} className={styles.card} />
+          ))
+        )}
       </div>
 
       <Link

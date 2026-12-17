@@ -32,14 +32,12 @@ const TagBadge = ({ label }: { label: string }) => {
 
 export const IndexedModel = ({ model, className = "" }: IndexedModelProps) => {
   const rawId = model.id.split("/").pop() ?? "";
-  const modelHref = useBaseUrl(`/models/${rawId}`);
+  const modelHref = useBaseUrl(`/models/${encodeURIComponent(model.id)}`);
   const thumbnailSrc = useBaseUrl(
     getModelThumbnail(model.id, model.pipelineTag),
   );
-  const highlight = highlights[model.id]?.highlight;
-  const modelTags = [model.domain, model.modelType].filter((t): t is string =>
-    Boolean(t),
-  );
+  const description = highlights[model.id]?.highlight ?? model.summary;
+  const modelTags = [...new Set([...model.domains, ...model.modelTypes])];
 
   return (
     <Link to={modelHref} className={`${styles.card} ${className}`}>
@@ -62,7 +60,7 @@ export const IndexedModel = ({ model, className = "" }: IndexedModelProps) => {
       <div className={styles.cardBody}>
         <h3 className={styles.cardTitle}>{rawId}</h3>
         <p className={styles.cardRepository}>{model.id}</p>
-        {highlight && <p className={styles.cardDesc}>{highlight}</p>}
+        {description && <p className={styles.cardDesc}>{description}</p>}
       </div>
     </Link>
   );

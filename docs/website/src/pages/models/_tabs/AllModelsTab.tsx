@@ -4,7 +4,6 @@ import { SearchBox } from "@site/src/components/SearchBox";
 import { useHfConfig } from "@site/src/data/models/useHfConfig";
 import type { IndexModel } from "@site/src/data/models/utils";
 import { pluralize } from "@site/src/utils/pluralize";
-import modelHighlights from "@site/static/models/highlights.json";
 import React, { memo, useDeferredValue, useMemo, useRef } from "react";
 import type { ChangeEvent } from "react";
 import { useIndexedModels } from "@site/src/hooks/useIndexedModels.hook";
@@ -67,11 +66,8 @@ export const AllModelsTab = (): React.JSX.Element => {
   };
 
   const filteredModels = useMemo(() => {
-    const highlightedModels = indexedModels.filter(({ id }) =>
-      Object.prototype.hasOwnProperty.call(modelHighlights, id),
-    );
     const platformMatches = filterByPlatform(
-      highlightedModels,
+      indexedModels,
       selectedChipsets,
       selectedDevices,
     );

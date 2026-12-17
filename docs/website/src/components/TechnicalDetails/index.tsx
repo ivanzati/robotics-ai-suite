@@ -1,4 +1,5 @@
-import { IndexModelDetails, Model } from "@site/src/data/models/utils";
+import { IndexModelDetails } from "@site/src/data/models/utils";
+import compatibility from "@site/static/models/compatibility.json";
 import styles from "./styles.module.css";
 import Link from "../Link";
 
@@ -8,9 +9,17 @@ type TechnicalDetailsProps = {
 
 type Fact = { label: string; value: string | undefined; link?: string };
 
+const compatibilityByModel: Record<string, Record<string, string[]>> =
+  compatibility;
+
 export const TechnicalDetails = ({ model }: TechnicalDetailsProps) => {
+  const supportedAccelerators = Object.entries(compatibilityByModel[model.id] ?? {})
+    .filter(([, devices]) => devices.length > 0)
+    .map(([platform, devices]) => `${platform}: ${devices.join(", ")}`)
+    .join("; ");
   const allFacts: Fact[] = [
     { label: "License", value: model.license, link: model.licenseLink },
+    { label: "Supported accelerators", value: supportedAccelerators || undefined },
     { label: "Size", value: "" },
     { label: "Release date", value: "" },
     { label: "Datasets", value: "" },

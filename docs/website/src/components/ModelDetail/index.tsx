@@ -19,9 +19,13 @@ import { getModelThumbnail } from "../ModelThumbnail/utils";
 import { TechnicalDetails } from "../TechnicalDetails";
 import styles from "./styles.module.css";
 
-const slugFromPath = (pathname: string) => {
-  const parts = pathname.replace(/\/+$/, "").split("/");
-  return parts[parts.length - 1] ?? "";
+const modelIdFromPath = (pathname: string) => {
+  const modelPath = pathname.split("/models/").at(-1)?.replace(/\/+$/, "") ?? "";
+  try {
+    return decodeURIComponent(modelPath);
+  } catch {
+    return modelPath;
+  }
 };
 
 // With `trailingSlash: true` the models list is emitted as the static file
@@ -32,7 +36,7 @@ const isModelsIndexSlug = (slug: string) =>
 
 export default function ModelDetail() {
   const location = useLocation();
-  const slug = slugFromPath(location.pathname);
+  const slug = modelIdFromPath(location.pathname);
   const isIndex = isModelsIndexSlug(slug);
 
   const {
@@ -53,10 +57,6 @@ export default function ModelDetail() {
   const thumbnailSrc = useBaseUrl(
     getModelThumbnail(model?.id ?? slug, model?.pipelineTag),
   );
-
-  /*
-  const chipsetLabel = (alias: string) =>
-    cfg.chipsets.find((c) => c.alias === alias)?.label ?? alias; */
 
   if (isIndex) {
     return <ModelsPage />;
@@ -117,19 +117,8 @@ export default function ModelDetail() {
                   </span>
                 ))}
 
-                {/* {model.chipsets.map((type) => (
-                  <ChipsetBadge key={type} label={chipsetLabel(type)} />
-                ))} */}
               </div>
             </header>
-
-            {/* {model.payload && (
-              <div className={styles.description}>
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {model.payload}
-                </ReactMarkdown>
-              </div>
-            )} */}
           </div>
 
           <div>

@@ -110,6 +110,7 @@ export type HfModel = {
 export type IndexModelDTO = {
   id: string;
   huggingface_url: string;
+  summary?: string;
   pipeline_tag: string;
   category: string[];
   license: string;
@@ -121,14 +122,18 @@ export type IndexModelDTO = {
 export type IndexModel = {
   id: string;
   likes: number;
+  summary?: string;
   domain: string;
+  domains: string[];
   license: string;
   category: string[];
   baseModel: string[];
   modelType: string;
+  modelTypes: string[];
   pipelineTag: string;
   libraryName: string;
   queryDomain: string;
+  queryDomains: string[];
   huggingfaceUrl: string;
 };
 
@@ -143,6 +148,7 @@ export type IndexModelDetailsDTO = {
     license_link: string;
     base_model: string[];
     likes: number;
+    model_gallery_id?: string;
   };
   payload: string;
 };
@@ -162,8 +168,20 @@ export type IndexModelDetails = {
 };
 
 export const getDomainAndModelType = (model: IndexModelDTO) => {
-  const [domain, modelType] = model.category[0]?.split("/") ?? ["", ""];
-  const queryDomain = domain.toLowerCase().replace(/ /g, "-");
+  const parsedCategories = model.category.map((category) => {
+    const [domain, ...modelTypeParts] = category.split("/");
+    return { domain, modelType: modelTypeParts.join("/") };
+  });
+  const domains = [...new Set(parsedCategories.map(({ domain }) => domain))];
+  const modelTypes = [...new Set(parsedCategories.map(({ modelType }) => modelType).filter(Boolean))];
+  const queryDomains = domains.map((domain) => domain.toLowerCase().replace(/ /g, "-"));
 
-  return { domain, modelType, queryDomain };
+  return {
+    domain: domains[0] ?? "",
+    domains,
+    modelType: modelTypes[0] ?? "",
+    modelTypes,
+    queryDomain: queryDomains[0] ?? "",
+    queryDomains,
+  };
 };

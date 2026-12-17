@@ -43,7 +43,9 @@ export const filterByDomain = (
 ): IndexModel[] => {
   if (selectedDomain === "" || selectedDomain === ALL_DOMAINS) return models;
 
-  return models.filter(({ queryDomain }) => queryDomain === selectedDomain);
+  return models.filter(({ queryDomain, queryDomains }) =>
+    (queryDomains ?? [queryDomain]).includes(selectedDomain),
+  );
 };
 
 export const filterBySelectedCategory = (
@@ -52,7 +54,7 @@ export const filterBySelectedCategory = (
 ): IndexModel[] => {
   if (!selectedCategory) return models;
 
-  return models.filter(({ modelType = "" }) =>
-    modelType.includes(selectedCategory),
+  return models.filter(({ modelType = "", modelTypes }) =>
+    (modelTypes ?? [modelType]).some((value) => value.includes(selectedCategory)),
   );
 };
