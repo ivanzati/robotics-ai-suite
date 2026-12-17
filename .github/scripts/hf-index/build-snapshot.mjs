@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,7 +11,21 @@ import modelTypeLabels from "./model-type-labels.json" with { type: "json" };
 const HF = "https://huggingface.co";
 const DEFAULT_CONCURRENCY = 5;
 const MAX_RETRIES = 4;
+const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_RETRY_DELAY_MS = 30_000;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const MODEL_ID = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
+
+function parseList(value) {
+  return [...new Set((value || "").split(",").map((item) => item.trim()).filter(Boolean))];
+}
+
+function validateIds(values, label) {
+  for (const value of values) {
+    if (!MODEL_ID.test(value)) throw new Error(`Invalid ${label}: ${value}`);
+  }
+  return values;
+}
 
 export function getOrgs() {
   const raw = process.env.HF_ORG || "";
@@ -17,6 +34,16 @@ export function getOrgs() {
     throw new Error("HF_ORG must list at least one organization");
   }
   return orgs;
+}
+
+export function getIndexSources() {
+  const orgs = (process.env.HF_ORG || "").split(",").map((org) => org.trim()).filter(Boolean);
+  const collections = validateIds(parseList(process.env.HF_COLLECTIONS), "collection slug");
+  const models = validateIds(parseList(process.env.HF_MODELS), "model ID");
+  if (orgs.length === 0 && collections.length === 0 && models.length === 0) {
+    throw new Error("Set at least one of HF_ORG, HF_COLLECTIONS, or HF_MODELS");
+  }
+  return { orgs, collections, models };
 }
 
 function authHeaders() {
@@ -28,19 +55,32 @@ function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+export function retryDelay(retryAfter, attempt, now = Date.now()) {
+  const retryAfterSeconds = retryAfter === null ? NaN : Number(retryAfter);
+  const retryAfterMs = Number.isFinite(retryAfterSeconds)
+    ? retryAfterSeconds * 1000
+    : Date.parse(retryAfter) - now;
+  return Math.min(
+    MAX_RETRY_DELAY_MS,
+    Number.isFinite(retryAfterMs) && retryAfterMs > 0
+      ? retryAfterMs
+      : 2 ** attempt * 500,
+  );
+}
+
 export async function fetchWithRetry(url, options = {}) {
   let attempt = 0;
   for (;;) {
-    const response = await fetch(url, options);
+    const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, timeoutSignal])
+      : timeoutSignal;
+    const response = await fetch(url, { ...options, signal });
     if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt >= MAX_RETRIES) {
       return response;
     }
     attempt += 1;
-    const retryAfter = Number(response.headers.get("retry-after"));
-    const delay = Number.isFinite(retryAfter) && retryAfter > 0
-      ? retryAfter * 1000
-      : 2 ** attempt * 500;
-    await sleep(delay);
+    await sleep(retryDelay(response.headers.get("retry-after"), attempt));
   }
 }
 
@@ -68,7 +108,8 @@ async function listCollections(org) {
 }
 
 async function getCollectionDetail(collectionSlug) {
-  const response = await fetchWithRetry(`${HF}/api/collections/${collectionSlug}`, {
+  const encodedSlug = collectionSlug.split("/").map(encodeURIComponent).join("/");
+  const response = await fetchWithRetry(`${HF}/api/collections/${encodedSlug}`, {
     headers: authHeaders(),
   });
   if (!response.ok) throw new Error(`Failed to fetch collection ${collectionSlug}: ${response.status}`);
@@ -121,19 +162,24 @@ export function stripFrontMatter(content) {
 }
 
 export function toModelCard(record, readme) {
-  return { header: record, payload: stripFrontMatter(readme) };
+  return { header: record, payload: readme === null ? "" : stripFrontMatter(readme) };
 }
 
 export function toIndexRecord(modelId, meta, collections) {
   const card = meta.cardData ?? {};
   const pipelineTag = meta.pipeline_tag ?? "";
-  if (pipelineTag !== "" && !Object.hasOwn(modelTypeLabels, pipelineTag)) {
-    throw new Error(`Model ${modelId} has unmapped pipeline_tag: ${pipelineTag}`);
-  }
+  const modelType = modelTypeLabels[pipelineTag] ?? pipelineTag
+    .split(/[-_]/)
+    .map((word) => word ? `${word[0].toUpperCase()}${word.slice(1)}` : word)
+    .join(" ");
   const collection = [...collections].sort();
-  const category = [...new Set(collection.map((title) => {
-    const domain = Object.hasOwn(collectionDomains, title) ? collectionDomains[title] : "Gen AI";
-    return pipelineTag === "" ? domain : `${domain}/${modelTypeLabels[pipelineTag]}`;
+  const cardCategories = normalizeArray(card.category) ?? [];
+  const domains = collection.length
+    ? collection.map((title) => Object.hasOwn(collectionDomains, title) ? collectionDomains[title] : "Gen AI")
+    : cardCategories.length ? cardCategories : ["Gen AI"];
+  const category = [...new Set(domains.map((domain) => {
+    if (domain.includes("/")) return domain;
+    return modelType === "" ? domain : `${domain}/${modelType}`;
   }))].sort();
   return {
     id: modelId,
@@ -153,69 +199,93 @@ export function toIndexRecord(modelId, meta, collections) {
 }
 
 function validateRecords(records) {
-  if (records.length === 0) throw new Error("No models indexed; aborting without publishing");
+  const valid = [];
   for (const record of records) {
     const missing = ["id", "huggingface_url", "license"].filter((field) => !record[field]);
     if (missing.length > 0) {
-      throw new Error(`Model ${record.id} is missing required field(s): ${missing.join(", ")}`);
+      console.warn(`Skipping model ${record.id}; missing required field(s): ${missing.join(", ")}`);
+      continue;
+    }
+    valid.push(record);
+  }
+  if (valid.length === 0) throw new Error("No valid models indexed; aborting without publishing");
+  return valid.sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+}
+
+export function snapshotName(records, modelCards) {
+  const hash = createHash("sha256").update(JSON.stringify(records));
+  for (const modelId of Object.keys(modelCards).sort()) {
+    hash.update("\0").update(modelId).update("\0").update(JSON.stringify(modelCards[modelId]));
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+export async function collectCollectionsByModel(orgs, { collectionSlugs = [], modelIds = [] } = {}) {
+  const collectionsByModel = new Map();
+  const collections = (await Promise.all(orgs.map(listCollections))).flat();
+  const selectedCollections = new Map(collections.map((collection) => [collection.slug, collection]));
+  for (const slug of validateIds(collectionSlugs, "collection slug")) {
+    if (!selectedCollections.has(slug)) selectedCollections.set(slug, { slug });
+  }
+  for (const collection of selectedCollections.values()) {
+    const detail = await getCollectionDetail(collection.slug);
+    const title = detail.title ?? collection.title ?? collection.slug;
+    for (const item of detail.items ?? []) {
+      if (item.type && item.type !== "model") continue;
+      const modelId = item.id;
+      if (!modelId) continue;
+      if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(modelId)) {
+        throw new Error(`Invalid model ID: ${modelId}`);
+      }
+      if (!collectionsByModel.has(modelId)) collectionsByModel.set(modelId, new Set());
+      collectionsByModel.get(modelId).add(title);
     }
   }
-}
-
-function snapshotName(date = new Date()) {
-  const pad = (value) => String(value).padStart(2, "0");
-  return [date.getUTCFullYear(), pad(date.getUTCMonth() + 1), pad(date.getUTCDate()), pad(date.getUTCHours())].join("-");
-}
-
-export async function collectCollectionsByModel(orgs) {
-  const collectionsByModel = new Map();
-  for (const org of orgs) {
-    const collections = await listCollections(org);
-    for (const collection of collections) {
-      const detail = await getCollectionDetail(collection.slug);
-      const title = detail.title ?? collection.title ?? collection.slug;
-      for (const item of detail.items ?? []) {
-        if (item.type && item.type !== "model") continue;
-        const modelId = item.id;
-        if (!modelId) continue;
-        if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(modelId)) {
-          throw new Error(`Invalid model ID: ${modelId}`);
-        }
-        if (!collectionsByModel.has(modelId)) collectionsByModel.set(modelId, new Set());
-        collectionsByModel.get(modelId).add(title);
-      }
-    }
+  for (const modelId of validateIds(modelIds, "model ID")) {
+    if (!collectionsByModel.has(modelId)) collectionsByModel.set(modelId, new Set());
   }
   return collectionsByModel;
 }
 
-async function writeModelCard(snapshotDir, modelId, record, readme) {
-  if (readme === null) {
-    console.warn(`No README for ${modelId}; skipping model card for this model`);
-    return;
-  }
+async function writeModelCard(snapshotDir, modelId, modelCard) {
   const dir = path.join(snapshotDir, "models", modelId);
   await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, "model-card.json"), JSON.stringify(toModelCard(record, readme), null, 2));
+  await writeFile(path.join(dir, "model-card.json"), JSON.stringify(modelCard, null, 2));
 }
 
 export async function main() {
-  const orgs = getOrgs();
+  const { orgs, collections, models } = getIndexSources();
   const outDir = process.env.HF_INDEX_OUT_DIR || "hf-index-build";
   const concurrency = Number(process.env.HF_INDEX_CONCURRENCY) || DEFAULT_CONCURRENCY;
-  const snapshot = snapshotName();
-  const snapshotDir = path.join(outDir, snapshot);
-  const collectionsByModel = await collectCollectionsByModel(orgs);
-  const modelIds = [...collectionsByModel.keys()];
+  const collectionsByModel = await collectCollectionsByModel(orgs, {
+    collectionSlugs: collections,
+    modelIds: models,
+  });
+  const modelIds = [...collectionsByModel.keys()].sort();
   const limit = createLimiter(concurrency);
-  const records = await Promise.all(modelIds.map((modelId) => limit(async () => {
-    const [meta, readme] = await Promise.all([getModelMetadata(modelId), getModelReadme(modelId)]);
+  const modelData = await Promise.all(modelIds.map((modelId) => limit(async () => {
+    const meta = await getModelMetadata(modelId);
+    if (meta.private === true) {
+      console.warn(`Skipping private model ${modelId}; private model data is never published`);
+      return null;
+    }
     const record = toIndexRecord(modelId, meta, collectionsByModel.get(modelId));
-    await writeModelCard(snapshotDir, modelId, record, readme);
-    return record;
+    const missing = ["id", "huggingface_url", "license"].filter((field) => !record[field]);
+    if (missing.length > 0) {
+      console.warn(`Skipping model ${modelId}; missing required field(s): ${missing.join(", ")}`);
+      return null;
+    }
+    const readme = await getModelReadme(modelId);
+    if (readme === null) console.warn(`No README for ${modelId}; publishing an empty model detail payload`);
+    return { record, modelCard: toModelCard(record, readme) };
   })));
-  validateRecords(records);
+  const publishable = modelData.filter(Boolean);
+  const records = validateRecords(publishable.map(({ record }) => record));
+  const modelCards = Object.fromEntries(publishable.map(({ record, modelCard }) => [record.id, modelCard]));
+  const snapshot = snapshotName(records, modelCards);
+  const snapshotDir = path.join(outDir, snapshot);
   await mkdir(snapshotDir, { recursive: true });
+  await Promise.all(records.map((record) => writeModelCard(snapshotDir, record.id, modelCards[record.id])));
   await writeFile(path.join(snapshotDir, "index.json"), JSON.stringify(records, null, 2));
   await writeFile(path.join(outDir, "latest.json"), JSON.stringify({ snapshot }, null, 2));
   console.log(`Built snapshot "${snapshot}" with ${records.length} models at ${snapshotDir}`);

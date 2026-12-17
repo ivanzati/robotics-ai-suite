@@ -1,10 +1,29 @@
 ---
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
 name: Index Hugging Face Models
 
 on:  # yamllint disable-line rule:truthy
+  pull_request:
+    paths:
+      - '.github/scripts/hf-index/**'
+      - '.github/workflows/index-hf-models.yaml'
   schedule:
-    - cron: '0 * * * *'
+    - cron: '0 3 * * 1'
   workflow_dispatch:
+    inputs:
+      organizations:
+        description: Optional comma-separated Hugging Face organizations
+        required: false
+        default: ''
+      collections:
+        description: Optional comma-separated collection slugs (owner/slug)
+        required: false
+        default: ''
+      models:
+        description: Optional comma-separated model IDs (owner/model)
+        required: false
+        default: ''
 
 concurrency:
   group: ${{ github.workflow }}
@@ -18,10 +37,32 @@ env:
 permissions: {}
 
 jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    name: Test model index builder
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: 22.12.0
+
+      - name: Test indexer
+        run: node --test .github/scripts/hf-index/build-snapshot.test.mjs
+
   index:
     name: Build and publish snapshot
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -42,7 +83,9 @@ jobs:
       - name: Build snapshot
         run: node .github/scripts/hf-index/build-snapshot.mjs
         env:
-          HF_ORG: ${{ vars.HF_ORG || 'OpenVINO' }}
+          HF_ORG: ${{ inputs.organizations || vars.HF_ORG || 'OpenVINO' }}
+          HF_COLLECTIONS: ${{ inputs.collections || vars.HF_COLLECTIONS }}
+          HF_MODELS: ${{ inputs.models || vars.HF_MODELS }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_INDEX_OUT_DIR: hf-index-build
 
@@ -57,20 +100,19 @@ jobs:
         run: |
           set -euo pipefail
           snapshot=$(node -p "require('./hf-index-build/latest.json').snapshot")
-          existing=$(aws s3api list-objects-v2 \
-            --bucket "${PROD_BUCKET#s3://}" \
-            --prefix "${HF_INDEX_PREFIX}/${snapshot}/" \
-            --max-keys 1 --query 'Contents[0].Key' --output text)
-          if [[ -n "$existing" && "$existing" != 'None' ]]; then
-            echo "::error::Snapshot ${snapshot} already exists; retry in the next UTC hour."
-            exit 1
+          current=$(aws s3 cp "${PROD_BUCKET}/${HF_INDEX_PREFIX}/latest.json" - 2>/dev/null | jq -r '.snapshot // empty' || true)
+          if [[ "$snapshot" == "$current" ]]; then
+            echo "Model index unchanged at ${snapshot}; skipping upload."
+            exit 0
           fi
           aws s3 sync "hf-index-build/${snapshot}" \
             "${PROD_BUCKET}/${HF_INDEX_PREFIX}/${snapshot}" \
-            --cache-control 'public, max-age=31536000, immutable'
+            --cache-control 'public, max-age=31536000, immutable' \
+            --content-type 'application/json'
 
       - name: Publish latest pointer
         run: |
           aws s3 cp hf-index-build/latest.json \
             "${PROD_BUCKET}/${HF_INDEX_PREFIX}/latest.json" \
-            --cache-control 'public, max-age=60'
+            --cache-control 'public, max-age=60' \
+            --content-type 'application/json'
