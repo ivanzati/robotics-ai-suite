@@ -470,7 +470,7 @@ export async function getBenchmarks(): Promise<BenchmarkEntry[]> {
   return res.json() as Promise<BenchmarkEntry[]>;
 }
 
-const HF_INDEX = "/hf-index";
+const HF_INDEX = "/hf-index/v1";
 
 export const getLatestSnapshot = async () => {
   const res = await fetch(`${HF_INDEX}/latest.json`);

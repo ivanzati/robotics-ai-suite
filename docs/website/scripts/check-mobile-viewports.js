@@ -82,7 +82,7 @@ async function checkSite(browser, testUrl, origin) {
     }
   });
 
-  await page.route("**/hf-index/**", async (route) => {
+  await page.route("**/hf-index/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/latest.json")) {
       await route.fulfill({
@@ -313,7 +313,7 @@ async function checkIndexUnavailable(browser, testUrl, origin) {
       route.continue();
     }
   });
-  await page.route("**/hf-index/**", (route) =>
+  await page.route("**/hf-index/v1/**", (route) =>
     route.fulfill({ status: 503, contentType: "application/json", body: "{}" }),
   );
 
