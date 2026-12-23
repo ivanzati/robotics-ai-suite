@@ -25,14 +25,11 @@ on:  # yamllint disable-line rule:truthy
         required: false
         default: ''
 
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
-
 env:
   PROD_ROLE: arn:aws:iam::153402917730:role/robotics-ai-suite
   PROD_BUCKET: s3://intel-robotics-documentation
-  HF_INDEX_PREFIX: hf-index
+  # Bump the version on breaking schema changes; released sites keep reading the old one.
+  HF_INDEX_PREFIX: hf-index/v1
 
 permissions: {}
 
@@ -63,6 +60,9 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: ${{ github.workflow }}-publish
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -97,20 +97,24 @@ jobs:
           aws-region: us-east-1
 
       - name: Upload snapshot
+        id: upload
         run: |
           set -euo pipefail
           snapshot=$(node -p "require('./hf-index-build/latest.json').snapshot")
           current=$(aws s3 cp "${PROD_BUCKET}/${HF_INDEX_PREFIX}/latest.json" - 2>/dev/null | jq -r '.snapshot // empty' || true)
           if [[ "$snapshot" == "$current" ]]; then
             echo "Model index unchanged at ${snapshot}; skipping upload."
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           aws s3 sync "hf-index-build/${snapshot}" \
             "${PROD_BUCKET}/${HF_INDEX_PREFIX}/${snapshot}" \
             --cache-control 'public, max-age=31536000, immutable' \
             --content-type 'application/json'
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
 
       - name: Publish latest pointer
+        if: steps.upload.outputs.changed == 'true'
         run: |
           aws s3 cp hf-index-build/latest.json \
             "${PROD_BUCKET}/${HF_INDEX_PREFIX}/latest.json" \
