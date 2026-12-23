@@ -1,7 +1,6 @@
 import { IndexModelDetails } from "@site/src/data/models/utils";
 import { useUrlQueryParam } from "@site/src/hooks/useUrlQueryParam.hook";
 import ReactMarkdown from "react-markdown";
-import { Architecture } from "../Architecture/Architecture";
 import { Tab, Tabs } from "../Tabs";
 import { markdownComponents, remarkPlugins } from "./markdownComponents";
 import styles from "./styles.module.css";
@@ -39,12 +38,6 @@ export const ModelDetailsTabs = ({ model }: ModelDetailsTabsProps) => {
           <p className={styles.empty}>Quick start guide coming soon.</p>
         )}
       </Tab>
-
-      {Boolean(model.modelGalleryId) && (
-        <Tab title="Architecture" id="architecture">
-          <Architecture model={model} />
-        </Tab>
-      )}
 
       {/*
 

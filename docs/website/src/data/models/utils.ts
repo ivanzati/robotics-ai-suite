@@ -62,7 +62,6 @@ export type Model = {
   relatedModels: string[];
   overviewSvg?: string;
   detailedSvg?: string;
-  modelGalleryId?: string;
   taskImage?: string;
   thumbnail: string;
   hasDiagrams: boolean;
@@ -97,7 +96,6 @@ export type CardData = {
   related_models?: RelatedModel[];
   paper?: string;
   code?: string;
-  model_gallery_id?: string;
 };
 
 export type HfModel = {
@@ -148,7 +146,6 @@ export type IndexModelDetailsDTO = {
     license_link: string;
     base_model: string[];
     likes: number;
-    model_gallery_id?: string;
   };
   payload: string;
 };
@@ -164,7 +161,6 @@ export type IndexModelDetails = {
   pipelineTag: string;
   licenseLink: string;
   huggingfaceUrl: string;
-  modelGalleryId?: string;
 };
 
 export const getDomainAndModelType = (model: IndexModelDTO) => {

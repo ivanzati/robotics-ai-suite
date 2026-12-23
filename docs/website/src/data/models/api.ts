@@ -387,7 +387,6 @@ async function mapModel(
     thumbnail,
     hasDiagrams: Boolean(overviewSvg && detailedSvg),
     links: linksFor(cfg, slug, card),
-    modelGalleryId: card.model_gallery_id,
     pipelineTag: raw.pipeline_tag,
     precision,
     tags,
@@ -543,6 +542,5 @@ export async function getIndexedModel(
     pipelineTag: body?.header.pipeline_tag ?? "",
     licenseLink: body?.header.license_link ?? "",
     huggingfaceUrl: body?.header.huggingface_url ?? "",
-    modelGalleryId: body?.header.model_gallery_id ?? "",
   };
 }

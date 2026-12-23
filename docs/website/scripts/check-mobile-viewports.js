@@ -82,7 +82,9 @@ async function checkSite(browser, testUrl, origin) {
     }
   });
 
-  await page.route("**/hf-index/v1/**", async (route) => {
+  // Runs against a deployed URL exercise its live index.
+  const useFixtureIndex = !BASE_URL;
+  if (useFixtureIndex) await page.route("**/hf-index/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/latest.json")) {
       await route.fulfill({
@@ -142,7 +144,6 @@ async function checkSite(browser, testUrl, origin) {
             license_link: "",
             base_model: [],
             likes: 1,
-            model_gallery_id: "act-fp16-ov",
           },
           payload: "# ACT FP16 OV\n\nTest model card.",
         }),
@@ -228,7 +229,14 @@ async function checkSite(browser, testUrl, origin) {
         }
       }
     }
-    if (route === "/models/") {
+    let detailId = "OpenVINO/act-fp16-ov";
+    if (route === "/models/" && !useFixtureIndex) {
+      const card = page.locator('a[href*="/models/"][href*="%2F"]').first();
+      await card.waitFor({ state: "visible", timeout: 15000 });
+      detailId = decodeURIComponent((await card.getAttribute("href")).split("/models/")[1].replace(/\/$/, ""));
+      console.log("  ✓ live model index is listed in the catalog");
+    }
+    if (route === "/models/" && useFixtureIndex) {
       await page.getByText("Snapshot summary appears for models without curated highlights.", { exact: true }).waitFor({ state: "visible" });
       console.log("  ✓ unhighlighted indexed model is listed with its snapshot summary");
       await page.getByRole("button", { name: "Vision AI" }).click();
@@ -242,18 +250,15 @@ async function checkSite(browser, testUrl, origin) {
       await page.getByRole("button", { name: "Vision AI" }).click();
     }
     if (route === "/models/") {
-      const detailUrl = new URL(`models/${encodeURIComponent("OpenVINO/act-fp16-ov")}/`, `${testUrl.replace(/\/?$/, "/")}`);
+      const detailUrl = new URL(`models/${encodeURIComponent(detailId)}/`, `${testUrl.replace(/\/?$/, "/")}`);
       await page.evaluate((path) => {
         history.pushState({}, "", path);
         dispatchEvent(new PopStateEvent("popstate"));
       }, detailUrl.pathname);
-      await page.waitForFunction(() => document.title.includes("act-fp16-ov"), null, { timeout: 15000 });
+      await page.waitForFunction((name) => document.title.includes(name), detailId.split("/").pop(), { timeout: 15000 });
       // Client navigation remounts the footer; the previous page's global loaded flag stays true.
       await page.waitForSelector("#footer-custom-content #recode50footer", { state: "attached", timeout: 15000 });
-      if (await page.getByText("Architecture", { exact: true }).count() === 0) {
-        failures.push("Model detail did not expose Architecture tab from model_gallery_id");
-      }
-      console.log("  ✓ /models/OpenVINO%2Fact-fp16-ov/ resolved through client navigation");
+      console.log(`  ✓ ${detailUrl.pathname} resolved through client navigation`);
     }
     if (route === "/development-stack/ai-suite-robotics/") {
       // Verify raw markdown export for AiActions resolves cleanly
